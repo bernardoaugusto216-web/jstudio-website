@@ -1,7 +1,11 @@
 document.addEventListener('DOMContentLoaded', () => {
-  // Register GSAP plugins
+  //Register GSAP plugins & optimize ScrollTrigger
   if (typeof gsap !== 'undefined' && typeof ScrollTrigger !== 'undefined') {
     gsap.registerPlugin(ScrollTrigger);
+    ScrollTrigger.config({
+      limitCallbacks: true,
+      ignoreMobileResize: true,
+    });
   }
   
   // Initialize all modules
@@ -113,18 +117,17 @@ function initCustomCursor() {
     rafId = requestAnimationFrame(animate);
   }
   
-  // Hover effects on interactive elements
-  const hoverElements = document.querySelectorAll('a, button, .service-card, .portfolio-item, .tech-item, .faq-question');
-  hoverElements.forEach(el => {
-    el.addEventListener('mouseenter', () => {
-      cursor.classList.add('cursor-hover');
-      follower.classList.add('cursor-hover');
-    });
-    el.addEventListener('mouseleave', () => {
-      cursor.classList.remove('cursor-hover');
-      follower.classList.remove('cursor-hover');
-    });
-  });
+  // Hover effects via event delegation (evita dezenas de listeners individuais)
+  const hoverSelector = 'a, button, .service-card, .portfolio-item, .tech-item, .faq-question';
+  let isHoveringInteractive = false;
+  document.addEventListener('mouseover', (e) => {
+    const match = Boolean(e.target && e.target.closest && e.target.closest(hoverSelector));
+    if (match !== isHoveringInteractive) {
+      isHoveringInteractive = match;
+      cursor.classList.toggle('cursor-hover', match);
+      follower.classList.toggle('cursor-hover', match);
+    }
+  }, { passive: true });
 }
 
 function initParticles() {
@@ -449,10 +452,17 @@ function initParticles() {
     scrollTimer = setTimeout(() => { isScrolling = false; }, 150);
   }, { passive: true });
 
-  function animate() {
+  // PERFORMANCE: limitar o canvas de partículas a ~30fps (33ms por frame)
+  // e pausar durante o scroll — corta o uso de CPU/GPU pela metade sem perda visual.
+  let lastFrameTime = 0;
+  const FRAME_INTERVAL = 33;
+
+  function animate(timestamp = 0) {
     if (!isRunning) return;
     animationFrameId = requestAnimationFrame(animate);
     if (isScrolling) return;
+    if (timestamp - lastFrameTime < FRAME_INTERVAL) return;
+    lastFrameTime = timestamp;
     
     // Smooth mouse coordinate interpolation
     if (mouse.targetX !== null && mouse.targetY !== null) {
@@ -1140,21 +1150,32 @@ function initServiceCards() {
     }, { passive: true });
   }
 
-  // Keyboard navigation
+  // Keyboard navigation (sem getBoundingClientRect a cada tecla)
+  let isServicesVisible = false;
+  const servicesSec = document.getElementById('services');
+  if (servicesSec && 'IntersectionObserver' in window) {
+    const srvObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => { isServicesVisible = entry.isIntersecting; });
+    }, { threshold: 0.05 });
+    srvObserver.observe(servicesSec);
+  } else {
+    isServicesVisible = true;
+  }
+
   window.addEventListener('keydown', (e) => {
-    const servicesSec = document.getElementById('services');
-    if (!servicesSec) return;
-    const rect = servicesSec.getBoundingClientRect();
-    if (rect.top < window.innerHeight && rect.bottom > 0) {
-      if (e.key === 'ArrowLeft') cycle('left');
-      if (e.key === 'ArrowRight') cycle('right');
-    }
+    if (!isServicesVisible) return;
+    if (e.key === 'ArrowLeft') cycle('left');
+    else if (e.key === 'ArrowRight') cycle('right');
   });
 
-  // Window Resize handling
+  // Window Resize handling (com debounce para evitar spam de animações GSAP)
+  let fanResizeTimer = null;
   window.addEventListener('resize', () => {
-    if (!isAnimating) updateHoverLayout(activeHoverSlot);
-  });
+    clearTimeout(fanResizeTimer);
+    fanResizeTimer = setTimeout(() => {
+      if (!isAnimating) updateHoverLayout(activeHoverSlot);
+    }, 180);
+  }, { passive: true });
 
   // Initial Entrance Animation
   if (typeof ScrollTrigger !== 'undefined') {
@@ -1429,11 +1450,27 @@ function initTestimonialsCarousel() {
     resumeMarquee();
   }, { passive: true });
 
-  // Ensure marquee is running on load
+  // Ensure marquee is running on load & pause when off-screen to save GPU
+  let isMarqueeInView = true;
   groups.forEach(g => {
     g.style.animationPlayState = 'running';
     g.style.webkitAnimationPlayState = 'running';
   });
+
+  if ('IntersectionObserver' in window) {
+    const marqueeObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        isMarqueeInView = entry.isIntersecting;
+        if (isTouching) return;
+        const state = isMarqueeInView ? 'running' : 'paused';
+        groups.forEach(g => {
+          g.style.animationPlayState = state;
+          g.style.webkitAnimationPlayState = state;
+        });
+      });
+    }, { rootMargin: '150px 0px' });
+    marqueeObserver.observe(wrapper);
+  }
 }
 
 function initFAQ() {
@@ -1774,31 +1811,47 @@ function initMagneticButtons() {
   const magneticElements = document.querySelectorAll('.magnetic');
   
   magneticElements.forEach(el => {
+    let rect = null;
+    const xTo = gsap.quickTo(el, 'x', { duration: 0.25, ease: 'power2.out' });
+    const yTo = gsap.quickTo(el, 'y', { duration: 0.25, ease: 'power2.out' });
+
+    el.addEventListener('mouseenter', () => {
+      rect = el.getBoundingClientRect();
+    }, { passive: true });
+
     el.addEventListener('mousemove', (e) => {
-      const rect = el.getBoundingClientRect();
+      if (!rect) rect = el.getBoundingClientRect();
       const x = e.clientX - rect.left - rect.width / 2;
       const y = e.clientY - rect.top - rect.height / 2;
-      
-      gsap.to(el, {
-        x: x * 0.3,
-        y: y * 0.3,
-        duration: 0.3,
-        ease: 'power2.out'
-      });
-    });
+      xTo(x * 0.28);
+      yTo(y * 0.28);
+    }, { passive: true });
     
     el.addEventListener('mouseleave', () => {
-      gsap.to(el, {
-        x: 0,
-        y: 0,
-        duration: 0.5,
-        ease: 'elastic.out(1, 0.5)'
-      });
-    });
+      rect = null;
+      xTo(0);
+      yTo(0);
+    }, { passive: true });
   });
 }
 
 function initDeviceParallax() {
+  // PERFORMANCE: pausar o vídeo do Hero automaticamente quando sai do ecrã
+  // para eliminar descodificação contínua de vídeo MP4 durante o scroll.
+  const heroVideo = document.querySelector('.hero-video');
+  if (heroVideo && 'IntersectionObserver' in window) {
+    const videoObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          heroVideo.play().catch(() => {});
+        } else {
+          heroVideo.pause();
+        }
+      });
+    }, { rootMargin: '150px 0px' });
+    videoObserver.observe(heroVideo);
+  }
+
   if (typeof gsap === 'undefined') return;
   // Skip parallax on touch/mobile devices for better performance
   if (window.matchMedia('(hover: none)').matches || window.innerWidth <= 768) return;
@@ -1808,8 +1861,13 @@ function initDeviceParallax() {
   const devices = heroVisual.querySelectorAll('.device');
   if (devices.length === 0) return;
   
+  let rect = null;
+  heroVisual.addEventListener('mouseenter', () => {
+    rect = heroVisual.getBoundingClientRect();
+  }, { passive: true });
+
   heroVisual.addEventListener('mousemove', (e) => {
-    const rect = heroVisual.getBoundingClientRect();
+    if (!rect) rect = heroVisual.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;
     const y = (e.clientY - rect.top) / rect.height - 0.5;
     
@@ -1819,21 +1877,24 @@ function initDeviceParallax() {
         rotationY: x * depth,
         rotationX: -y * depth,
         duration: 0.5,
-        ease: 'power2.out'
+        ease: 'power2.out',
+        overwrite: 'auto'
       });
     });
-  });
+  }, { passive: true });
   
   heroVisual.addEventListener('mouseleave', () => {
+    rect = null;
     devices.forEach(device => {
       gsap.to(device, {
         rotationY: 0,
         rotationX: 0,
         duration: 1,
-        ease: 'elastic.out(1, 0.5)'
+        ease: 'elastic.out(1, 0.5)',
+        overwrite: 'auto'
       });
     });
-  });
+  }, { passive: true });
 }
 
 function initContainerScroll() {
@@ -1847,67 +1908,68 @@ function initContainerScroll() {
 
   const isMobile = window.innerWidth <= 768;
 
-  // 3D Scroll Transformation (Aceternity UI replica via GSAP ScrollTrigger)
+  // 3D Scroll Transformation (scrub: true evita fila de interpolação com atraso)
   gsap.timeline({
     scrollTrigger: {
       trigger: section,
       start: 'top 85%',
-      end: 'bottom 40%',
-      scrub: 1.2,
+      end: 'bottom 45%',
+      scrub: true,
+      fastScrollEnd: true,
     }
   })
   .fromTo(card,
     {
-      rotateX: isMobile ? 14 : 22,
-      scale: isMobile ? 0.88 : 0.94,
-      y: isMobile ? 30 : 60,
-      opacity: 0.8
+      rotateX: isMobile ? 10 : 18,
+      scale: isMobile ? 0.92 : 0.95,
+      y: isMobile ? 24 : 45,
+      opacity: 0.85
     },
     {
       rotateX: 0,
       scale: 1,
       y: 0,
       opacity: 1,
-      ease: 'power2.out'
+      ease: 'none'
     },
     0
   )
   .fromTo(header,
     {
       y: 0,
-      opacity: 0.9
+      opacity: 0.92
     },
     {
-      y: isMobile ? -15 : -35,
+      y: isMobile ? -12 : -25,
       opacity: 1,
-      ease: 'power2.out'
+      ease: 'none'
     },
     0
   );
 
-  // Subtle interactive 3D tilt on desktop mouse move
-  if (!isMobile) {
-    card.addEventListener('mousemove', (e) => {
-      const rect = card.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width - 0.5;
-      const y = (e.clientY - rect.top) / rect.height - 0.5;
+  // Subtle interactive 3D tilt on desktop mouse move (quickTo + cache de rect)
+  if (!isMobile && !window.matchMedia('(hover: none)').matches) {
+    let cardRect = null;
+    const rotYTo = gsap.quickTo(card, 'rotationY', { duration: 0.3, ease: 'power2.out' });
+    const rotXTo = gsap.quickTo(card, 'rotationX', { duration: 0.3, ease: 'power2.out' });
 
-      gsap.to(card, {
-        rotationY: x * 6,
-        rotationX: -y * 6,
-        duration: 0.4,
-        ease: 'power2.out'
-      });
-    });
+    card.addEventListener('mouseenter', () => {
+      cardRect = card.getBoundingClientRect();
+    }, { passive: true });
+
+    card.addEventListener('mousemove', (e) => {
+      if (!cardRect) cardRect = card.getBoundingClientRect();
+      const x = (e.clientX - cardRect.left) / cardRect.width - 0.5;
+      const y = (e.clientY - cardRect.top) / cardRect.height - 0.5;
+      rotYTo(x * 5);
+      rotXTo(-y * 5);
+    }, { passive: true });
 
     card.addEventListener('mouseleave', () => {
-      gsap.to(card, {
-        rotationY: 0,
-        rotationX: 0,
-        duration: 0.8,
-        ease: 'power2.out'
-      });
-    });
+      cardRect = null;
+      rotYTo(0);
+      rotXTo(0);
+    }, { passive: true });
   }
 }
 

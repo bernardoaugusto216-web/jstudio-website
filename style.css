@@ -3923,10 +3923,63 @@ form.hidden {
   left: 0;
 }
 
-/* Secções fora do ecrã não são renderizadas até se aproximarem */
+/* Secções fora do ecrã e otimizações profundas de GPU/Repaint */
 .footer {
   content-visibility: auto;
   contain-intrinsic-size: auto 600px;
+}
+
+/* Eliminar repaints contínuos de blur, box-shadow e animações infinitas pesadas */
+.hero-video-glow {
+  filter: none !important;
+  background: radial-gradient(ellipse at center, rgba(180, 90, 20, 0.24) 0%, rgba(140, 60, 10, 0.08) 48%, transparent 72%) !important;
+}
+
+.hero-video-container {
+  animation: none !important;
+}
+
+.cta-bg::after {
+  filter: none !important;
+  animation: none !important;
+  background: radial-gradient(circle, rgba(255, 215, 0, 0.13) 0%, rgba(212, 175, 55, 0.04) 45%, transparent 68%) !important;
+}
+
+.btn-glow {
+  animation: none !important;
+}
+
+.navbar-logo-img,
+.testimonial-stars,
+.faq-icon {
+  filter: none !important;
+}
+
+/* Simplificar sombra 3D de 5 camadas durante a animação de scroll */
+.container-scroll-card {
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.65), 0 0 30px rgba(211, 84, 0, 0.14) !important;
+  will-change: auto !important;
+}
+.container-scroll-header,
+.service-card.fan-card {
+  will-change: auto !important;
+}
+
+/* Isolamento de layout e pintura nas secções para evitar recálculos globais */
+section {
+  contain: layout style;
+}
+
+/* Evitar transições genéricas (transition: all) que forçam verificação de layout */
+.service-card,
+.portfolio-item,
+.testimonial-card,
+.differential-card,
+.vision-card,
+.value-card,
+.tech-item,
+.about-hero-card {
+  transition-property: transform, border-color, background-color, box-shadow, opacity !important;
 }
 
 /* Mobile: desativar efeitos pesados de fundo */
